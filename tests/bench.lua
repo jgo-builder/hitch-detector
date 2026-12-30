@@ -10,7 +10,7 @@ Stub.install()
 for i = 1, 150 do Stub.addons[i] = { "Addon" .. i, "Addon " .. i } end
 local values = {}
 for i = 1, 150 do values["Addon" .. i] = (i % 7) * 0.1 end
-local last = 3
+local _ = 3
 _G.C_AddOnProfiler = {
 	IsEnabled = function() return true end,
 	GetAddOnMetric = function(name, m) return values[name] or 0 end,

@@ -168,10 +168,11 @@ test("the worst hitches stay in the report after the last 15 move on", function(
 end)
 
 test("memory: on request by default; at the start and every interval when set", function()
-	local Core = setup()
+	setup()
 	for _ = 1, 120 do Stub.frame(999) end
 	eq(Stub.memoryUpdates, 0, "none by default")
-	Core = setup({ db = { settings = { memInterval = 60, v = 2 } } })
+	local Core = setup({ db = { settings = { memInterval = 60, v = 2 } } })
+
 	Stub.memoryUpdates = 0
 	Stub.memory = { Alpha = 1000, Beta = 10, Gamma = 5 }
 	Stub.frame(16)
@@ -546,6 +547,107 @@ test("the live report has the labeled sections and a smoothness score", function
 	eq(sum.culprits[1].name, "Alpha", "top culprit")
 end)
 
+test("the hitch counter updates, hides, saves its place, and opens from the menu", function()
+	local Core, ns = setup()
+	local Button = ns.Button
+	eq(Button.Frame():IsShown(), true, "shown by default")
+	eq(Button.CountText(), "0", "starts at zero")
+	Stub.frame(300, { Alpha = 200 })
+	Stub.frame(16)
+	eq(Button.CountText(), "1", "count updates")
+	Core.Command("button off")
+	eq(Button.Frame():IsShown(), false, "hidden")
+	Core.Command("button on")
+	eq(Button.Frame():IsShown(), true, "shown again")
+	Core.Command("button lock")
+	eq(Core.Settings().buttonLock, true, "locked")
+	Core.Command("button unlock")
+	local b = Button.Frame()
+	b.cx, b.cy = 220, 180
+	Stub.shift = true
+	b.scripts.OnDragStart(b)
+	b.scripts.OnDragStop(b)
+	Stub.shift = false
+	eq(_G.HitchDetectorDB.buttonPos[1], 220, "saved x")
+	eq(_G.HitchDetectorDB.buttonPos[2], 180, "saved y")
+	local db = _G.HitchDetectorDB
+	setup({ db = db })
+	local again = Stub.ns.Button.Frame()
+	eq(again.cx, 220, "place restored x")
+	eq(again.cy, 180, "place restored y")
+	Stub.frame(16)
+	Stub.frame(120, { Alpha = 80 })
+	Stub.frame(16)
+	Stub.ns.Core.Reset()
+	eq(#Stub.ns.Core.Sessions(), 1, "session saved for the menu")
+	Stub.ns.Button.Frame().scripts.OnClick(Stub.ns.Button.Frame(), "LeftButton")
+	eq(Stub.ns.Dashboard.IsShown(), true, "left-click opens the dashboard")
+	Stub.ns.Dashboard.Toggle()
+	Stub.ns.Button.Frame().scripts.OnClick(Stub.ns.Button.Frame(), "RightButton")
+	eq(Stub.ns.Button.Menu():IsShown(), true, "right-click opens the menu")
+	has(Stub.ns.Button.MenuLine(1) or "", "Sessions")
+	has(Stub.ns.Button.MenuLine(5) or "", "1 hitch")
+end)
+
+test("chart prep: pie angles, stacking, minute bins, empty and single hitch", function()
+	local _, ns = setup()
+	local Charts = ns.Charts
+	local empty = Charts.Pie({})
+	eq(#empty, 0, "empty pie")
+	local one = Charts.Pie({ { name = "Addon", value = 4 } })
+	eq(#one, 1, "one slice")
+	near(one[1].sweep, 360, 1e-6, "single slice is the full circle")
+	local slices = Charts.Pie({
+		{ name = "Addon", value = 2 },
+		{ name = "Game", value = 1 },
+		{ name = "Unmeasured", value = 1 },
+	})
+	local sweep = 0
+	for _, s in ipairs(slices) do sweep = sweep + s.sweep end
+	near(sweep, 360, 1e-6, "slice angles sum to 360")
+	local stacked, peak = Charts.Stack({
+		{ Minor = 1, Moderate = 2, Severe = 0, Critical = 1 },
+		{ Minor = 0, Moderate = 0, Severe = 0, Critical = 0 },
+	})
+	eq(peak, 4, "stack peak")
+	eq(stacked[1].total, 4, "first stack")
+	eq(stacked[1].stack[2].from, 1, "moderate starts after minor")
+	eq(stacked[1].stack[2].to, 3, "moderate ends")
+	eq(stacked[2].total, 0, "empty column")
+	local bins = Charts.MinuteBins({}, 0)
+	eq(#bins, 1, "empty session still has one minute")
+	eq(bins[1].total, 0, "empty minute")
+	local oneBin = Charts.MinuteBins({ { t = 5, ms = 80 } }, 8)
+	eq(#oneBin, 1, "short session is one minute")
+	eq(oneBin[1].total, 1, "single hitch binned")
+	eq(oneBin[1].parts[1], 1, "single hitch is minor")
+	local two = Charts.MinuteBins({ { t = 10, ms = 80 }, { t = 70, ms = 300 } }, 90)
+	eq(#two, 2, "two minutes")
+	eq(two[1].total, 1, "first minute")
+	eq(two[2].parts[3], 1, "second minute severe")
+end)
+
+test("launcher text shows hitch count and grade", function()
+	local Core, ns = setup()
+	local Launcher = ns.Launcher
+	eq(Launcher.Text(0, "A"), "0 · A", "zero")
+	eq(Launcher.Text(12, "B"), "12 · B", "count and grade")
+	local obj = Launcher.Object()
+	eq(obj ~= nil, true, "broker exists")
+	eq(obj.type, "launcher", "launcher type")
+	eq(obj.icon ~= nil, true, "icon for the top bar")
+	eq(obj.text, "0 · A", "starts at zero A")
+	Stub.frame(300, { Alpha = 200 })
+	Stub.frame(16)
+	Launcher.Refresh()
+	has(obj.text, "1 ·", "count updates")
+	Core.Command("minimap off")
+	eq(Launcher.MinimapShown(), false, "minimap hidden")
+	eq(_G.HitchDetectorDB.minimap.hide, true, "hide flag saved for the tray")
+	Core.Command("minimap on")
+	eq(Launcher.MinimapShown(), true, "minimap shown")
+end)
+
 test("dashboard chart data: cause shares, severity bars, timeline bins, trend", function()
 	local _, ns = setup()
 	local Dash, Stats = ns.Dashboard, ns.Stats
@@ -571,7 +673,7 @@ test("dashboard chart data: cause shares, severity bars, timeline bins, trend", 
 	local bars = Dash.CulpritBars(sum)
 	eq(bars[1].name, "Alpha", "culprit bar")
 	eq(bars[1].pct, 100, "top blame is 100%")
-	Core = ns.Core
+	local Core = ns.Core
 	Core.Reset()
 	-- A saved session with a score shows on the trend, oldest first.
 	local sessions = Core.Sessions()
@@ -656,7 +758,7 @@ test("it hooks nothing and writes only its own globals", function()
 	Stub.login()
 	for k in pairs(_G) do
 		if not before[k] then
-			eq(k == "HitchDetectorDB" or k == "SLASH_HITCHDETECTOR1" or k == "SLASH_HITCHDETECTOR2" or k == "HitchDetector_OnAddonCompartmentClick",
+			eq(k == "HitchDetectorDB" or k == "SLASH_HITCHDETECTOR1" or k == "SLASH_HITCHDETECTOR2" or k == "HitchDetector_OnAddonCompartmentClick" or k == "LibStub",
 				true, "new global " .. k)
 		end
 	end

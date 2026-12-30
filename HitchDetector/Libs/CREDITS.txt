@@ -1,0 +1,20 @@
+Embedded libraries
+
+LibStub
+  Public domain. https://www.wowace.com/projects/libstub
+  Credits: Kaelten, Cladhaire, ckknight, Mikk, Ammo, Nevcairiel, joshborke
+
+CallbackHandler-1.0
+  BSD-style license, Ace3. https://www.wowace.com/projects/ace3
+  Copyright the Ace3 authors.
+
+LibDataBroker-1.1
+  Public domain. https://github.com/tekkub/libdatabroker-1-1
+  Copyright Tekkub and contributors.
+
+LibDBIcon-1.0
+  BSD-style license. https://www.wowace.com/projects/libdbicon-1-0
+  Copyright the LibDBIcon authors.
+
+These libraries are not covered by Hitch Detector's GPL grant beyond what
+their own licenses allow. Hitch Detector itself remains GPL-3.0.

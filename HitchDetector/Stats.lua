@@ -6,7 +6,7 @@
 -- Context: combat weighs more than idle; a hitch just after a loading screen
 -- weighs less. Several hitches within CLUSTER seconds count as a cluster.
 
-local ADDON, ns = ...
+local _, ns = ...
 local Stats = {}
 ns.Stats = Stats
 

@@ -30,7 +30,7 @@ function Object:RegisterEvent(e)
 end
 function Object:UnregisterEvent(e) self.events[e] = nil end
 function Object:SetText(t) self.text = t end
-function Object:GetText() return self.text end
+function Object:GetText() return rawget(self, "text") end
 function Object:Show()
 	if not self.shown then
 		self.shown = true
@@ -48,11 +48,64 @@ function Object:SetChecked(v) self.checked = v end
 function Object:GetChecked() return self.checked end
 function Object:HasFocus() return false end
 function Object:GetFrameLevel() return 1 end
-function Object:CreateFontString() return Stub.object() end
-function Object:CreateTexture() return Stub.object() end
+function Object:CreateFontString()
+	local fs = Stub.object()
+	fs.SetTextColor = function(self, r, g, b, a) self.color = { r, g, b, a } end
+	return fs
+end
+function Object:CreateTexture()
+	local t = Stub.object()
+	t.parent = self
+	t.GetVertexColor = function() return 1, 1, 1, 1 end
+	return t
+end
+function Object:CreateFontString()
+	local fs = Stub.object()
+	fs.parent = self
+	fs.SetTextColor = function(self, r, g, b, a) self.color = { r, g, b, a } end
+	return fs
+end
+function Object:GetWidth() return rawget(self, "w") or 140 end
+function Object:GetHeight() return rawget(self, "h") or 140 end
+function Object:GetEffectiveScale() return 1 end
+function Object:HookScript(name, fn)
+	local prev = self.scripts[name]
+	self.scripts[name] = function(...)
+		if prev then prev(...) end
+		fn(...)
+	end
+end
+function Object:CreateAnimationGroup()
+	local g = Stub.object()
+	g.CreateAnimation = function()
+		return Stub.object()
+	end
+	return g
+end
+function Object:AddMaskTexture() end
+function Object:CreateMaskTexture() return Stub.object() end
+function Object:GetParent() return rawget(self, "parent") end
+function Object:SetParent(p) self.parent = p end
+function Object:StartSizing() self.sizing = true end
+function Object:SetSize(w, h) self.w, self.h = w, h end
+function Object:SetWidth(w) self.w = w end
+function Object:SetHeight(h) self.h = h end
+function Object:ClearAllPoints() self.points = {} end
+function Object:SetPoint(point, rel, relPoint, x, y)
+	if type(self.points) ~= "table" then self.points = {} end
+	self.points[#self.points + 1] = { point, rel, relPoint, x, y }
+	if point == "CENTER" and relPoint == "BOTTOMLEFT" then self.cx, self.cy = x, y end
+end
+function Object:GetCenter()
+	local x, y = rawget(self, "cx"), rawget(self, "cy")
+	return x or 100, y or 100
+end
+function Object:StartMoving() self.moving = true end
+function Object:StopMovingOrSizing() self.moving = nil end
+function Object:SetTextColor(r, g, b, a) self.color = { r, g, b, a } end
 
 function Stub.object()
-	return setmetatable({ scripts = {}, events = {}, shown = true }, Object)
+	return setmetatable({ scripts = {}, events = {}, shown = true, points = {} }, Object)
 end
 
 function Stub.install()
@@ -88,14 +141,31 @@ function Stub.install()
 	_G.UnitName = function() return "Tester" end
 	_G.GetSubZoneText = function() return "Valley of Strength" end
 	_G.IsInInstance = function() return false, "none" end
+	_G.IsShiftKeyDown = function() return Stub.shift end
+	Stub.shift = false
 	_G.print = function(s) Stub.printed[#Stub.printed + 1] = s end
 	_G.SlashCmdList = {}
 	_G.UIParent = Stub.object()
+	_G.Minimap = Stub.object()
+	_G.Minimap.w, _G.Minimap.h = 140, 140
+	_G.GetCursorPosition = function() return 100, 100 end
+	_G.securecallfunction = function(fn, ...) return fn(...) end
+	_G.strmatch = string.match
+	_G.strfind = string.find
+	_G.strsub = string.sub
+	_G.strlen = string.len
+	_G.strlower = string.lower
+	_G.strupper = string.upper
+	_G.format = string.format
+	_G.tinsert = table.insert
+	_G.tremove = table.remove
+	_G.LibStub = nil
 	_G.ChatFontNormal = {}
 	_G.HitchDetectorDB = nil
-	_G.CreateFrame = function()
+	_G.CreateFrame = function(_, _, parent)
 		local f = Stub.object()
 		f.shown = true
+		f.parent = parent
 		Stub.frames[#Stub.frames + 1] = f
 		return f
 	end
@@ -173,7 +243,20 @@ end
 -- Loads the addon's files as the client does, with one namespace.
 function Stub.load()
 	Stub.ns = {}
-	local files = { "Core.lua", "Stats.lua", "UI.lua", "Dashboard.lua" }
+	local libs = {
+		"Libs/LibStub.lua", "Libs/CallbackHandler-1.0.lua",
+		"Libs/LibDataBroker-1.1.lua", "Libs/LibDBIcon-1.0.lua",
+	}
+	for _, file in ipairs(libs) do
+		local path = root .. "/HitchDetector/" .. file
+		local fh = io.open(path, "r")
+		if fh then
+			fh:close()
+			assert(loadfile(path))()
+		end
+	end
+	local files = { "Core.lua", "Stats.lua", "Charts.lua", "UI.lua", "Button.lua", "Dashboard.lua", "Launcher.lua" }
+	local beforeCore = #Stub.frames
 	for _, file in ipairs(files) do
 		local path = root .. "/HitchDetector/" .. file
 		local fh = io.open(path, "r")
@@ -182,8 +265,9 @@ function Stub.load()
 			local chunk = assert(loadfile(path))
 			chunk("HitchDetector", Stub.ns)
 		end
+		if file == "Core.lua" then Stub.watcher = Stub.frames[beforeCore + 1] end
 	end
-	Stub.watcher = Stub.frames[1]
+	if not Stub.watcher then Stub.watcher = Stub.frames[1] end
 	return Stub.ns
 end
 

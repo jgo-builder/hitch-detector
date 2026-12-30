@@ -4,12 +4,11 @@
 -- from a template is named HitchDetector..., so the names a template gives
 -- its parts ("$parentLeft") are ours too.
 
-local ADDON, ns = ...
+local _, ns = ...
 local Core = ns.Core
 local UI = {}
 ns.UI = UI
 
-local fmt = string.format
 local WIDTH, HEIGHT = 640, 440
 local ROWS = 14
 local frame, status, left, right, copyPane, copyBox, copyTitle

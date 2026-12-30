@@ -42,7 +42,7 @@ local SESSION_ADDONS = 20 -- culprit addons kept with a saved session
 local HISTORY_BYTES = 900 * 1024 -- whole SavedVariables estimate; defaults stay well under 1 MB
 -- Memory is sampled on request by default: UpdateAddOnMemoryUsage walks every
 -- addon's memory and, with many addons loaded, is a hitch of its own.
-local DEFAULTS = { threshold = 50, chat = false, memInterval = 0, maxSessions = 20, maxHitches = 500 }
+local DEFAULTS = { threshold = 50, chat = false, memInterval = 0, maxSessions = 20, maxHitches = 500, button = true, buttonLock = false, dashLock = false }
 local SETTINGS_VERSION = 3
 Core.DEFAULTS, Core.TOP, Core.RING, Core.REPORT_CAP = DEFAULTS, TOP, RING, REPORT_CAP
 Core.SESSION_ADDONS, Core.HISTORY_BYTES = SESSION_ADDONS, HISTORY_BYTES
@@ -199,6 +199,9 @@ local function loadDB()
 		memInterval = st.memInterval == 0 and 0 or num(st.memInterval, 10, 3600, DEFAULTS.memInterval),
 		maxSessions = num(st.maxSessions, 5, 100, DEFAULTS.maxSessions),
 		maxHitches = num(st.maxHitches, 50, 2000, DEFAULTS.maxHitches),
+		button = st.button ~= false,
+		buttonLock = st.buttonLock == true,
+		dashLock = st.dashLock == true,
 		v = SETTINGS_VERSION,
 	}
 	-- 0.1.0 sampled every 60 s by default; an untouched 60 from then becomes on request.
@@ -224,7 +227,16 @@ local function loadDB()
 	if type(old.dashPos) == "table" and type(old.dashPos[1]) == "number" and type(old.dashPos[2]) == "number" then
 		dashPos = { old.dashPos[1], old.dashPos[2] }
 	end
-	db = { settings = settings, lastReport = lastReport, lastReportAt = lastReportAt, names = names, sessions = sessions, dashPos = dashPos }
+	local buttonPos
+	if type(old.buttonPos) == "table" and type(old.buttonPos[1]) == "number" and type(old.buttonPos[2]) == "number" then
+		buttonPos = { old.buttonPos[1], old.buttonPos[2] }
+	end
+	local dashSize
+	if type(old.dashSize) == "table" and type(old.dashSize[1]) == "number" and type(old.dashSize[2]) == "number" then
+		dashSize = { old.dashSize[1], old.dashSize[2] }
+	end
+	local minimap = type(old.minimap) == "table" and old.minimap or { minimapPos = 200, hide = false }
+	db = { settings = settings, lastReport = lastReport, lastReportAt = lastReportAt, names = names, sessions = sessions, dashPos = dashPos, dashSize = dashSize, buttonPos = buttonPos, minimap = minimap }
 	HitchDetectorDB = db
 	threshold, memEvery = settings.threshold, settings.memInterval
 end
@@ -255,6 +267,7 @@ local function newSession()
 		memSamples = 0, nextMem = memEvery,
 		startedAt = time and time() or nil,
 		log = {}, dropN = 0, dropMs = 0, samples = {},
+		trace = {}, traceNext = 1,
 	}
 end
 S = newSession()
@@ -479,6 +492,7 @@ local function finalize(h, app, all)
 	}
 	for i = 1, min(3, #h.top) do sample.top[i] = { h.top[i][1], h.top[i][2] } end
 	if S.samples and #S.samples < 4000 then S.samples[#S.samples + 1] = sample end
+	if ns.Button then ns.Button.Refresh() end
 	-- Compact live log for the saved session: time, length, top culprits.
 	local log = S.log
 	if log then
@@ -610,6 +624,22 @@ local function onUpdate(_, elapsed)
 		ns.UI.Refresh()
 		s.own.ui = s.own.ui + (clock() - t1)
 	end
+	if s.seconds >= (s.traceNext or 1) then
+		local df = s.frames - (s.traceFrames or 0)
+		local avg = df > 0 and ((s.frameMs - (s.traceMs or 0)) / df) or frameMs
+		local trace = s.trace
+		if trace and #trace < 600 then
+			trace[#trace + 1] = { t = s.seconds, ms = avg, kb = kb }
+		end
+		s.traceNext = s.seconds + 1
+		s.traceFrames, s.traceMs = s.frames, s.frameMs
+	end
+	if s.seconds >= (s.buttonNext or 0) then
+		s.buttonNext = s.seconds + UI_EVERY
+		if ns.Button then ns.Button.Refresh() end
+		if ns.Launcher then ns.Launcher.Refresh() end
+		if ns.Dashboard and ns.Dashboard.IsShown() then ns.Dashboard.Refresh() end
+	end
 	s.own.watch = s.own.watch + (clock() - t0)
 end
 
@@ -625,6 +655,8 @@ local function start()
 	initProfiler()
 	scanAddOns()
 	fresh()
+	if ns.Button then ns.Button.Init() end
+	if ns.Launcher then ns.Launcher.Init() end
 	if not paused then run() end
 end
 
@@ -893,6 +925,7 @@ function Core.Reset()
 	rr, lastKB, ownWork, uiNext, chatNext = 0, nil, nil, 0, 0
 	skipNext = true
 	clearEvents()
+	if ns.Button then ns.Button.Refresh() end
 end
 
 -- Changes a setting; returns its new value, or nil for a bad one.
@@ -926,6 +959,16 @@ function Core.Set(key, value)
 		settings.maxHitches = num(v, 50, 2000, DEFAULTS.maxHitches)
 		pruneHistory()
 		return settings.maxHitches
+	elseif key == "button" then
+		settings.button = value and true or false
+		if ns.Button then ns.Button.Apply() end
+		return settings.button
+	elseif key == "buttonLock" then
+		settings.buttonLock = value and true or false
+		return settings.buttonLock
+	elseif key == "dashLock" then
+		settings.dashLock = value and true or false
+		return settings.dashLock
 	end
 	return nil
 end
@@ -1311,6 +1354,10 @@ local HELP = {
 	"/hd chat on|off: one chat line per hitch (now %s)",
 	"/hd memory <seconds>: sample memory this often, 0 for on request only (now %s)",
 	"/hd mem: sample memory now",
+	"/hd button: show or hide the hitch counter (now %s)",
+	"/hd button lock|unlock: lock the counter in place (now %s)",
+	"/hd minimap: show or hide the minimap button (now %s)",
+	"/hd dashboard lock|unlock: lock the chart window (now %s)",
 	"Dates: YYYY-MM-DD or YYYY-MM-DDTHH:MM. Newest saved session is 1.",
 }
 
@@ -1322,7 +1369,29 @@ function Core.Command(msg)
 	elseif cmd == "report" then
 		UI.ShowText("Report", Core.Report())
 	elseif cmd == "dashboard" then
-		if ns.Dashboard then ns.Dashboard.Toggle() end
+		if arg == "lock" then
+			Core.Set("dashLock", true)
+			say("chart window locked.")
+		elseif arg == "unlock" then
+			Core.Set("dashLock", false)
+			say("chart window unlocked.")
+		elseif ns.Dashboard then
+			ns.Dashboard.Toggle()
+		end
+	elseif cmd == "minimap" then
+		if ns.Launcher then
+			local shown
+			if arg == "on" or arg == "show" then
+				ns.Launcher.SetMinimap(true)
+				shown = true
+			elseif arg == "off" or arg == "hide" then
+				ns.Launcher.SetMinimap(false)
+				shown = false
+			else
+				shown = ns.Launcher.ToggleMinimap()
+			end
+			say(shown and "minimap button shown." or "minimap button hidden.")
+		end
 	elseif cmd == "last" then
 		local text, at = Core.LastReport()
 		if text then
@@ -1359,6 +1428,24 @@ function Core.Command(msg)
 		else
 			say("use /hd sessions, /hd sessions <from> <to>, /hd sessions keep <n> or /hd sessions hitches <n>")
 		end
+	elseif cmd == "button" then
+		if arg == "lock" then
+			Core.Set("buttonLock", true)
+			say("the hitch counter is locked. Shift-drag moves it.")
+		elseif arg == "unlock" then
+			Core.Set("buttonLock", false)
+			say("the hitch counter can be dragged.")
+		elseif arg == "on" or arg == "show" then
+			Core.Set("button", true)
+			say("hitch counter shown.")
+		elseif arg == "off" or arg == "hide" then
+			Core.Set("button", false)
+			say("hitch counter hidden.")
+		else
+			local on = not settings.button
+			Core.Set("button", on)
+			say(on and "hitch counter shown." or "hitch counter hidden.")
+		end
 	elseif cmd == "session" then
 		local n = tonumber(arg)
 		local text = n and Core.SessionReport(n)
@@ -1394,7 +1481,11 @@ function Core.Command(msg)
 			say(fmt(line, line:find("threshold") and threshold or line:find("chat on") and (settings.chat and "on" or "off")
 				or line:find("memory <") and (memEvery > 0 and (memEvery .. " s") or "on request")
 				or line:find("keep <n>") and settings.maxSessions
-				or line:find("hitches <n>") and settings.maxHitches or nil))
+				or line:find("hitches <n>") and settings.maxHitches
+				or line:find("/hd button:") and (settings.button and "shown" or "hidden")
+				or line:find("button lock") and (settings.buttonLock and "locked" or "unlocked")
+				or line:find("/hd minimap") and (ns.Launcher and ns.Launcher.MinimapShown() and "shown" or "hidden")
+				or line:find("dashboard lock") and (settings.dashLock and "locked" or "unlocked") or nil))
 		end
 	end
 end

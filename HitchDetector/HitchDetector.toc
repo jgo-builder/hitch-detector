@@ -8,8 +8,16 @@
 ## SavedVariables: HitchDetectorDB
 ## IconTexture: Interface\Icons\INV_Misc_PocketWatch_01
 ## AddonCompartmentFunc: HitchDetector_OnAddonCompartmentClick
+## OptionalDeps: OpenMap_MiniMap, NaowhForever, NaowhForever_QoL
 
+Libs\LibStub.lua
+Libs\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0.lua
 Core.lua
 Stats.lua
+Charts.lua
 UI.lua
+Button.lua
 Dashboard.lua
+Launcher.lua
